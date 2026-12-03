@@ -15,7 +15,7 @@ from configparser import ConfigParser, SectionProxy
 from pathlib import Path
 from datetime import datetime
 
-from constants import WORKFLOW_METADATA_DIR, MIP_TABLE_DIR, CMOR_CV_JSON, DR_VERSION
+from constants import WORKFLOW_METADATA_DIR, MIP_TABLE_DIR, CMOR_CV_JSON, DR_VERSION, FALSEY_ISSUE_FORM_VALUES
 from common import get_latest_cdds_release
 
 VARIABLE_LIST_DIR = f"variables/v{DR_VERSION}"
@@ -289,7 +289,7 @@ def generate_request_config() -> None:
 
     # Identify the workflow metadata config file associated with the workflow ID given in the issue. This file must
     # exist to proceed.
-    cfg_file = (f"{WORKFLOW_METADATA_DIR}/{workflow_id}-{ens_id}.cfg" if ens_id
+    cfg_file = (f"{WORKFLOW_METADATA_DIR}/{workflow_id}-{ens_id}.cfg" if ens_id not in FALSEY_ISSUE_FORM_VALUES
                 else f"{WORKFLOW_METADATA_DIR}/{workflow_id}.cfg")
     if not os.path.exists(cfg_file):
         err_msg = (f"The model workflow ID {workflow_id} does not have an associated metadata configuration file.")
