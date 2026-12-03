@@ -181,7 +181,9 @@ def main() -> None:
             gh.write(f"warnings<<{delimiter}\n")
             gh.write(f"{warnings}\n")
             gh.write(f"{delimiter}\n")
-            gh.write(f"filename={output_file}")
+            gh.write(f"filename<<{delimiter}\n")
+            gh.write(f"{output_file}\n")
+            gh.write(f"{delimiter}\n")
 
     if not errors:
         print("Validating issue form inputs...  SUCCESSFUL")  # Printed to the action logs for debugging
