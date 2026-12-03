@@ -90,11 +90,14 @@ def main() -> None:
     all_metadata_configs = list(WORKFLOW_METADATA_DIR.glob('*.cfg'))
     for file in all_metadata_configs:
         # Pull the workflow ID from the filename so that MetadataConfigTools knows which metadata file to read.
-        workflow_id = str(file).split("/")[-1].strip(".cfg")
+        workflow_id = str(file).split("/")[-1].replace(".cfg", "")
         metadata = MetadataConfigTools(workflow_id)
         metadata.read_config()
 
-        size_est = calc_size_estimate(metadata)
+        try:
+            size_est = calc_size_estimate(metadata)
+        except Exception:
+            breakpoint()
         path = (f"{metadata._drs_specs}/{metadata._mip_era}/{metadata._mip}/{metadata._institution_id}/"
                 f"{metadata._model_id}/{metadata._experiment_id}/{metadata._variant_label}")
 
