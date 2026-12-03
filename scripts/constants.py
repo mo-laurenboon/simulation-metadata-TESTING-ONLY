@@ -190,3 +190,5 @@ MIP_DOCS_DIR = Path("docs/mips")
 
 FILESET_ESTIMATES_DIR = Path("fileset_storage_estimates")
 VARIABLE_LIST_DIR = Path(f"variables/v{DR_VERSION}")
+
+FALSEY_ISSUE_FORM_VALUES = ("", None, "_No response_")
