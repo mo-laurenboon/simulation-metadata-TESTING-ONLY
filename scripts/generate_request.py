@@ -292,7 +292,7 @@ def generate_request_config() -> None:
     cfg_file = (f"{WORKFLOW_METADATA_DIR}/{workflow_id}-{ens_id}.cfg" if ens_id not in FALSEY_ISSUE_FORM_VALUES
                 else f"{WORKFLOW_METADATA_DIR}/{workflow_id}.cfg")
     if not os.path.exists(cfg_file):
-        err_msg = (f"The model workflow ID {workflow_id} does not have an associated metadata configuration file.")
+        err_msg = (f"The metadata configuration file {cfg_file} does not exist.")
         with open(os.environ["GITHUB_OUTPUT"], "a") as gh:
             gh.write(f"err_msg={err_msg}")
             sys.exit(1)
