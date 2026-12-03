@@ -15,11 +15,14 @@ from configparser import ConfigParser, SectionProxy
 from pathlib import Path
 from datetime import datetime
 
-from constants import MIP_TABLE_DIR, CMOR_CV_JSON, DR_VERSION
+from constants import WORKFLOW_METADATA_DIR, MIP_TABLE_DIR, CMOR_CV_JSON, DR_VERSION
 from common import get_latest_cdds_release
 
-WORKFLOW_METADATA_DIR = "workflow_metadata"
 VARIABLE_LIST_DIR = f"variables/v{DR_VERSION}"
+REQUEST_FILENAME_PREFIXES = {
+    'JASMIN Request': 'jasmin',
+    'Standard Met Office Request': 'mo',
+}
 REQUEST_TEMPLATE = {
     "metadata": {
         "base_date": "",
@@ -241,7 +244,14 @@ def write_request(filename_prefix, data: SectionProxy, request: dict, errors: li
         The request filename.
     """
     release = get_latest_cdds_release()
-    filename = f"{filename_prefix}_request_{data['model_workflow_id']}_{request['common']['package']}.cfg"
+    ensemble_id = data['mass_ensemble_member']
+    workflow_id = data['model_workflow_id']
+    package = request['common']['package']
+    if ensemble_id:
+        filename = f"{filename_prefix}_request_{workflow_id}_{ensemble_id}_{package}.cfg"
+    else:
+        filename = f"{filename_prefix}_request_{workflow_id}_{package}.cfg"
+
     with open(Path("requests") / filename, "w") as f:
         if errors:
             f.write(f"# WARNING: This request was merged by force, bypassing {errors}")
@@ -261,28 +271,28 @@ def write_request(filename_prefix, data: SectionProxy, request: dict, errors: li
 def generate_request_config() -> None:
     """Generates a functional request file using the information given in the workflow metadata issue form."""
     issue_info = process_issue_form()
+    workflow_id = issue_info.get('model_workflow_id')
+    ens_id = issue_info.get('ensemble_member_id')
+    req_type = issue_info.get('request_type')
     request = REQUEST_TEMPLATE
 
     # If the user needs a JASMIN request, an additional field is needed to identify their JASMIN account (to be updated
     # locally by the user once the request has been downloaded).
-    if issue_info["request_type"] == "JASMIN Request":
-        request["conversion"].update({"jasmin_account": ""})
-        filename_prefix = "jasmin"  # Required to help immedietly identify JASMIN based requests
-    elif issue_info["request_type"] == "Standard Met Office Request":
-        filename_prefix = "mo"  # Required to help immedietly identify Met Office based requests
-    else:
-        err_msg = (f"Unrecognised request type: '{issue_info["request_type"]}'. Expected 'JASMIN Request' or "
-                   "'Standard Met Office Request'")
-        with open(os.environ["GITHUB_OUTPUT"], "a") as gh:
-            gh.write(f"err_msg={err_msg}")
-            sys.exit(1)
+    filename_prefix = REQUEST_FILENAME_PREFIXES.get(req_type)
+    if filename_prefix is None:
+        err_msg = f"Unrecognised request type: '{req_type}'. Expected 'JASMIN Request' or 'Standard Met Office Request'"
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as gh:
+            gh.write(f'err_msg={err_msg}\n')
+        sys.exit(1)
+    if req_type == 'JASMIN Request':
+        request['conversion']['jasmin_account'] = ''
 
     # Identify the workflow metadata config file associated with the workflow ID given in the issue. This file must
     # exist to proceed.
-    cfg_file = f"{WORKFLOW_METADATA_DIR}/{issue_info['model_workflow_id']}.cfg"
+    cfg_file = (f"{WORKFLOW_METADATA_DIR}/{workflow_id}-{ens_id}.cfg" if ens_id
+                else f"{WORKFLOW_METADATA_DIR}/{workflow_id}.cfg")
     if not os.path.exists(cfg_file):
-        err_msg = (f"The given model workflow ID {issue_info['model_workflow_id']} does not have an associated "
-                   "metadata configuration file.")
+        err_msg = (f"The model workflow ID {workflow_id} does not have an associated metadata configuration file.")
         with open(os.environ["GITHUB_OUTPUT"], "a") as gh:
             gh.write(f"err_msg={err_msg}")
             sys.exit(1)
