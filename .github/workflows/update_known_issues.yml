@@ -46,14 +46,14 @@ jobs:
           ISSUE_BODY: |
               ${{ github.event.issue.body }}
           # pipe preseves newline properties for multilines
-        run: python scripts/update_known_issues.py 2> "$RUNNER_TEMP/update_known_issues_error.log"
+        run: python scripts/edit_known_issues.py 2> "$RUNNER_TEMP/edit_known_issues_error.log"
         continue-on-error: true
 
       - name: report errors
         if: steps.update-known-issues.outcome == 'failure'
         run: |
           cat "$RUNNER_TEMP/edit_known_issues_error.log"
-          error=$(tail -n 1 "$RUNNER_TEMP/update_known_issues_error.log")
+          error=$(tail -n 1 "$RUNNER_TEMP/edit_known_issues_error.log")
           body=$(printf 'The known issues could not be updated:\n\n%s\n\n' "$error")
           gh issue comment "$NUMBER" --body "$body"
           exit 1
