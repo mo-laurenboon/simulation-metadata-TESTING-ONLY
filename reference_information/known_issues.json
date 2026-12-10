@@ -329,14 +329,14 @@
                 "atmos/rsutcs4co2_tavg-u-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rsut4co2_tavg-u-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rsucs4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
-                "⁠atmos/rsu4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
+                "atmos/rsu4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rsdcs4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rsd4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rlutcs4co2_tavg-u-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rlut4co2_tavg-u-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rlucs4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rlu4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
-                "⁠atmos/rldcs4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
+                "atmos/rldcs4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)",
                 "atmos/rld4co2_tavg-alh-hxy-u@mon": "improper setup of second radiation call (see CDDS-simulation-metadata issue #218)"
             }
         },
