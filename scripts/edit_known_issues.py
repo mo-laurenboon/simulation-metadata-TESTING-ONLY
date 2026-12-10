@@ -7,10 +7,10 @@ of this tool can be requested by a user through filling out the issue form
 Note that input is taken from the user during script execution to confirm if the selection is to be added or removed
 from the known issues dictionary.
 
-Example command line usage: 'python scripts/edit_known_issues.py "UKESM1" "1pctCO2" "*" "atmos/tas_tavg-h2m-hxy-u@day"
-"Garbled data"'.
+Example command line usage: 'python scripts/edit_known_issues.py --instruction append --source-id UKESM1
+--experiment-id 1pctCO2 --variant-label "*" --variable atmos/tas_tavg-h2m-hxy-u@day --comment "Garbled data"'.
 
-Here, "*" is used as a wildcard indicator meaning all. This is explained more carefully in arg_parser().
+Here, "*" is used as a wildcard indicator meaning all.
 """
 
 import argparse
@@ -18,10 +18,10 @@ import json
 import sys
 import re
 
-from difflib import get_close_matches
+from common import read_json, get_issue
+from constants import DR_FILE_LOCATION, KNOWN_ISSUES_DICT_FILE_LOCATION
 
-from common import read_json
-from constants import MAPPINGS_FILE_LOCATION, DR_FILE_LOCATION, KNOWN_ISSUES_DICT_FILE_LOCATION
+VALID_MODELS = ["UKCM2-0-LL", "UKCM2a-0-HH", "UKESM1-3-LL"]
 
 
 def arg_parser() -> argparse.Namespace:
@@ -35,31 +35,23 @@ def arg_parser() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=("This is a command line tool to append or remove an item from the "
                                                   "known_issues.json file."))
 
-    parser.add_argument("source_id", help="The source id.")
-    parser.add_argument("experiment_id", help=("The experiment id. To append to ALL experiment IDs, input '*' upon "
-                                               "triggering the script."))
-    parser.add_argument("variant_label", help=("The variant_label. To append to ALL variant labels, input '*' upon "
-                                               "triggering the script."))
-    parser.add_argument("variable", help="The variable.")
-    parser.add_argument("comment", help="A brief explanation of the issue with the variable.")
+    parser.add_argument("--instruction", choices=("append", "remove"),
+                        help="Append or remove the variable from the known issues.")
+    parser.add_argument("--source-id", help="The source id.")
+    parser.add_argument("--experiment-id", help=("The experiment id. To append to ALL experiment IDs, input '*' upon "
+                                                 "triggering the script."))
+    parser.add_argument("--variant-label", help=("The variant_label. To append to ALL variant labels, input '*' upon "
+                                                 "triggering the script."))
+    parser.add_argument("--variable", help="The variable.")
+    parser.add_argument("--comment", help="A brief explanation of the issue with the variable.")
+
+    if len(sys.argv) == 1:
+        return None
+    elif len(sys.argv) < 7:
+        raise ValueError("Missing required arguments. Expected --instruction, --source-id, --experiment-id, "
+                         "--variant-label, --variable and --comment.")
 
     return parser.parse_args()
-
-
-def get_valid_source_ids() -> set:
-    """Returns a set of all valid source IDs (also known as models) from the mappings file in reference information.
-
-    Returns
-    -------
-    set
-        A unique set of all valid source IDs.
-    """
-    valid_source_ids = set()
-    mappings = read_json(MAPPINGS_FILE_LOCATION)
-    for dictionary in mappings:
-        for model in dictionary["models_in_stash"]:
-            valid_source_ids.add(model)
-    return valid_source_ids
 
 
 def get_valid_experiment_ids() -> list:
@@ -76,148 +68,125 @@ def get_valid_experiment_ids() -> list:
     return valid_experiment_ids
 
 
-def verify_user_input(args: argparse.Namespace) -> None:
+def validate_input(model, experiment, variant, valid_experiments) -> None:
     """Verifies the user input for source id, experiment id and variant label against a list of valid values or regular
     expressions. If an exact match is not found then a closest match suggestion is given to the user.
 
     Parameters
     ----------
-    args: argparse.Namespace
-        The argument parser.
+    model: str
+        The model name.
+    experiment: str
+        The experiment id.
+    variant: str
+        The variant label.
+    valid_experiments: list
+        The list of valid experiment IDs.
 
     Raises
     ------
     ValueError
         If an invalid entry is provided as an argument by the user.
     """
-    user_inputs = [args.source_id, args.experiment_id]
-    valid_inputs = get_valid_experiment_ids() + list(get_valid_source_ids())
-
-    # Confirm that source id and experiment id are recognised and valid
-    for user_input in user_inputs:
-        if user_input not in valid_inputs:
-            guess = get_close_matches(user_input, valid_inputs)
-            std_msg = f"'{user_input}' not recognised."
-            msg = f"'{user_input}' not recognised, did you mean '{guess[0]}'?" if guess else std_msg
-            raise ValueError(f"Invalid input value. {msg}")
+    if model not in (VALID_MODELS + ["*"]):
+        raise ValueError(f"Invalid model '{model}'.")
+    if experiment not in (valid_experiments + ["*"]):
+        raise ValueError(f"Invalid experiment '{experiment}'.")
 
     # Confirm that the variant label matches the expected regular expression
-    regex_check = re.search(r"^(r\d+)(i\d+[a-e]{0,1})(p\d+)(f\d+)$", args.variant_label)
-    if args.variant_label != "*" and regex_check is None:
-        raise ValueError(f"Invalid input value. Variant label '{args.variant_label}' does not follow the expected "
-                         "format.")
+    regex_check = re.search(r"^(r\d+)(i\d+[a-e]{0,1})(p\d+)(f\d+)$", variant)
+    if variant != "*" and regex_check is None:
+        raise ValueError(f"Invalid input value. Variant label '{variant}' does not follow the expected format.")
 
 
-def get_add_or_delete_instructions() -> str:
-    """Gets instructions from the user to determine if the entered item should be added to or removed from the known
-    issues JSON.
-
-    Returns
-    -------
-    str
-        The command to either append or remove from the known issues JSON file.
-    """
-    instruction = input("Do you want to append or remove an entry from the known issues JSON? [append/remove] ")
-    if instruction not in ["append", "remove"]:
-        print("Input not recognised")
-        get_add_or_delete_instructions()
-
-    return instruction
-
-
-def confirm_input_with_user(args: argparse.Namespace, instruction: str) -> None:
-    """Requests written confirmation from the user that they want to append the given information to the JSON.
-
-    Parameters
-    ----------
-    args: argparse.Namespace
-        The argument parser.
-    """
-    information = (f"Variable: {args.variable}\nSource ID (Model ID): {args.source_id}\nExperiment ID: "
-                   f"{args.experiment_id}\nVariant label: {args.variant_label}")
-    print(f"\nYou are attempting to {instruction.upper()} the following information...\n{information}")
-
-    response = input("Continue? [Y/N] ")
-    if response == "N":
-        ("Aborting...")
-        sys.exit()
-
-    # Recursively trigger the function if an invalid input is given by the user.
-    if response not in ["Y", "N"]:
-        print("Input not recognised")
-        confirm_input_with_user(args, instruction)
-
-
-def check_if_input_already_exists(source_dict: dict, args: argparse.Namespace) -> int:
-    """Checks if the entry already exists and hence is a known issue. If the entry already exists the script returns an
-    exit code 1 and 0 if it does not. This is used later to determine if the requested add or remove action is possible.
+def check_existance(source_dict: dict, model, experiment, variant, variable) -> bool:
+    """Checks if a single model, experiment, variant and variable combination already exists in the source dictionary.
+    If it exists it returns True, otherwise False. This is used later to determine if the requested `append` or `remove`
+    instruction is possible.
 
     Parameters
     ----------
     source_dict: dict
         The dictionary of known issues.
-    args: argparse.Namespace
-        The argument parser.
+    model: str
+        The model name.
+    experiment: str
+        The experiment id.
+    variant: str
+        The variant label.
+    variable: str
+        The variable name.
 
     Returns
     -------
-    int:
-        Returns 1 if the entry already exists and 0 if it does not.
+    bool:
+        Returns True if the entry exists, otherwise False.
     """
-    if args.source_id in source_dict.keys():
-        source_id_dict = source_dict[args.source_id]
-        if args.experiment_id in source_id_dict.keys():
-            exp_dict = source_id_dict[args.experiment_id]
-            if args.variant_label in exp_dict.keys() and args.variable in exp_dict[args.variant_label]:
-                return 1
+    matches = source_dict.get(model, {}).get(experiment, {}).get(variant, {}).get(variable, {})
+    if matches:
+        return True
 
-    return 0
+    return False
 
 
-def append_to_issues_dict(source_dict: dict, args: argparse.Namespace) -> dict:
+def append_to_issues_dict(source_dict: dict, model, experiment, variant, variable, comment) -> dict:
     """Adds the new entry to the issues dictionary.
 
     Parameters
     ----------
     source_dict: dict
         The dictionary of known issues.
-    args: argparse.Namespace
-        The argument parser.
+    model: str
+        The model name.
+    experiment: str
+        The experiment id.
+    variant: str
+        The variant label.
+    variable: str
+        The variable name.
+    comment: str
+        The comment to add.
 
     Returns
     -------
     dict
         The updated dictionary with the new entry.
     """
-    if args.source_id not in source_dict.keys():
-        source_dict[args.source_id] = {}
-    if args.experiment_id not in source_dict[args.source_id].keys():
-        source_dict[args.source_id][args.experiment_id] = {}
-    if args.variant_label not in source_dict[args.source_id][args.experiment_id].keys():
-        source_dict[args.source_id][args.experiment_id][args.variant_label] = {}
+    if model not in source_dict.keys():
+        source_dict[model] = {}
+    if experiment not in source_dict[model].keys():
+        source_dict[model][experiment] = {}
+    if variant not in source_dict[model][experiment].keys():
+        source_dict[model][experiment][variant] = {}
 
-    variable_list = source_dict[args.source_id][args.experiment_id][args.variant_label]
-    variable_list[args.variable] = args.comment
+    variable_list = source_dict[model][experiment][variant]
+    variable_list[variable] = comment
 
     return source_dict
 
 
-def remove_from_issues_dict(source_dict: dict, args: argparse.Namespace) -> dict:
+def remove_from_issues_dict(source_dict: dict, model, experiment, variant, variable) -> dict:
     """Deletes the input entry from the known issues JSON.
 
     Parameters
     ----------
     source_dict: dict
         The dictionary of known issues.
-    args: argparse.Namespace
-        The argument parser.
+    model: str
+        The model name.
+    experiment: str
+        The experiment id.
+    variant: str
+        The variant label.
+    variable: str
+        The variable name.
 
     Returns
     -------
     dict
         The updated dictionary after removing the entry.
     """
-    source_dict[args.source_id][args.experiment_id][args.variant_label].remove(args.variable)
+    source_dict[model][experiment][variant].remove(variable)
 
     return source_dict
 
@@ -225,30 +194,54 @@ def remove_from_issues_dict(source_dict: dict, args: argparse.Namespace) -> dict
 def main():
     """Holds the main body of the script"""
     args = arg_parser()
+    if not args:
+        print("No command line arguments provided, using issue body...\n")
+        issue_body = get_issue()['body']
+        if not issue_body:
+            raise RuntimeError("No command line arguments or issue body found.")
+
+        try:
+            changes_dict = json.loads(issue_body)
+            args = argparse.ArgumentParser().parse_args()
+            args.instruction = "append"
+        except json.JSONDecodeError:
+            raise RuntimeError("Issue body is not valid JSON.")
+    else:
+        print("Using command line arguments...\n")
+        changes_dict = {args.model: {args.experiment_id: {args.variant_label: {args.variable: args.comment}}}}
+
+    valid_experiments = get_valid_experiment_ids()
     source_dict = read_json(KNOWN_ISSUES_DICT_FILE_LOCATION)
-    instruction = get_add_or_delete_instructions()
-    verify_user_input(args)
-    confirm_input_with_user(args, instruction)
-    existance = check_if_input_already_exists(source_dict, args)
+    instruction = args.instruction
 
-    if instruction == "append":
-        if existance == 0:
-            updated_dict = append_to_issues_dict(source_dict, args)
-            print("\nEntry successfully added")
-        elif existance == 1:
-            print("\nThis entry does not exist and hence cannot be deleted.")
-            sys.exit()
+    for model, experiment in changes_dict.items():
+        for experiment_id, variants in experiment.items():
+            for variant_label, variables in variants.items():
+                for variable, comment in variables.items():
+                    validate_input(model, experiment_id, variant_label, valid_experiments)
+                    existance = check_existance(source_dict, model, experiment_id, variant_label, variable)
 
-    elif instruction == "remove":
-        if existance == 1:
-            updated_dict = remove_from_issues_dict(source_dict, args)
-            print("\nEntry successfully deleted")
-        elif existance == 0:
-            print("\nThis entry does not exist and hence cannot be deleted.")
-            sys.exit()
+                    if instruction == "append":
+                        if existance is False:
+                            source_dict = append_to_issues_dict(source_dict, model, experiment_id, variant_label,
+                                                                variable, comment)
+                            print(f"Successfully added {model}.{experiment_id}.{variant_label}.{variable} to the "
+                                  "known issues.")
+                        elif existance is True:
+                            print(f"Failed to add {model}.{experiment_id}.{variant_label}.{variable} to the known "
+                                  "issues: variable already exists.")
+
+                    elif instruction == "remove":
+                        if existance is True:
+                            source_dict = remove_from_issues_dict(source_dict, args)
+                            print(f"Successfully removed {model}.{experiment_id}.{variant_label}.{variable} from the "
+                                  "known issues.")
+                        elif existance is False:
+                            print(f"Failed to remove {model}.{experiment_id}.{variant_label}.{variable} from the known "
+                                  "issues: variable not found.")
 
     with open(KNOWN_ISSUES_DICT_FILE_LOCATION, "w") as outfile:
-        json.dump(updated_dict, outfile, indent=4)
+        json.dump(source_dict, outfile, indent=4)
 
 
 if __name__ == "__main__":
