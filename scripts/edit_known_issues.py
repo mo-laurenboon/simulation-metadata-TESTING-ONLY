@@ -213,6 +213,7 @@ def main():
     valid_experiments = get_valid_experiment_ids()
     source_dict = read_json(KNOWN_ISSUES_DICT_FILE_LOCATION)
     instruction = args.instruction
+    success = 0
 
     for model, experiment in changes_dict.items():
         for experiment_id, variants in experiment.items():
@@ -227,6 +228,7 @@ def main():
                                                                 variable, comment)
                             print(f"Successfully added {model}.{experiment_id}.{variant_label}.{variable} to the "
                                   "known issues.")
+                            success += 1
                         elif existance is True:
                             print(f"Failed to add {model}.{experiment_id}.{variant_label}.{variable} to the known "
                                   "issues: variable already exists.")
@@ -236,9 +238,17 @@ def main():
                             source_dict = remove_from_issues_dict(source_dict, args)
                             print(f"Successfully removed {model}.{experiment_id}.{variant_label}.{variable} from the "
                                   "known issues.")
+                            success += 1
                         elif existance is False:
                             print(f"Failed to remove {model}.{experiment_id}.{variant_label}.{variable} from the known "
                                   "issues: variable not found.")
+
+    if success == 0:
+        if instruction == "append":
+            message = "No variables were appended as all requested variables are already known issues."
+        else:
+            message = "No variables were removed as none of the requested variables were found in the known issues."
+        raise RuntimeError(f"{message} No changes were saved. If this seems incorrect, please contact the CDDS team.")
 
     with open(KNOWN_ISSUES_DICT_FILE_LOCATION, "w") as outfile:
         json.dump(source_dict, outfile, indent=4)
