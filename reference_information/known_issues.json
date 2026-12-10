@@ -94,6 +94,11 @@
                 "ocnBgchem/co3satarag_tavg-ols-hxy-sea@day": "problems with CMIP7 QC checks: vertical coordinate `seasurface` must include a positive attribute that is either 'up' or 'down' (see CDDS-simulation-metadata issue #485)",
                 "ocnBgchem/co3_tavg-ols-hxy-sea@day": "problems with CMIP7 QC checks: vertical coordinate `seasurface` must include a positive attribute that is either 'up' or 'down' (see CDDS-simulation-metadata issue #485)"
             }
+        },
+        "1pctCO2-bgc": {
+            "r1i1p1f1": {
+                "atmos/co2_tavg-al-hxy-u@mon": "Missing STASH, production attempted with u-ea229 (test_update_validate)"
+            }
         }
     },
     "UKCM2a-0-HH": {
