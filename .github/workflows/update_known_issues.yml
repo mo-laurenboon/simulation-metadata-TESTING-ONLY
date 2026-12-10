@@ -1,0 +1,81 @@
+# (C) British Crown Copyright 2026, Met Office.
+# Please see LICENSE.md for license details.
+
+name: "Update known issues"
+on: 
+  issues:
+    types: [opened, edited]
+
+jobs:
+  Update-known-issues:
+    if: contains(github.event.issue.labels.*.name, 'update_known_issues_auto')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: block closed issues
+        if: github.event.issue.state == 'closed'
+        run: |
+          gh issue comment "$NUMBER" --body "$BODY"
+          echo "NOTE: The issue is currently closed. A new issue must be opened in order to process any changes."
+          exit 1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number }}
+          BODY: >
+            You are attempting to edit a closed issue. A new issue must be opened in order to process any changes.
+            Your edits have **not** been processed.
+        
+      - name: setup python
+        uses: actions/setup-python@v4
+        with:
+          python-version: 3.12
+
+      - name: install dependencies
+        run: |
+          pip install "metomi-isodatetime==1!3.0.0"
+          pip install "requests==2.34.2"
+
+      - name: update known issues
+        id: update-known-issues
+        env:
+          ISSUE_BODY: |
+              ${{ github.event.issue.body }}
+          # pipe preseves newline properties for multilines
+        run: python scripts/update_known_issues.py 2> "$RUNNER_TEMP/update_known_issues_error.log"
+        continue-on-error: true
+
+      - name: report errors
+        if: steps.update-known-issues.outcome == 'failure'
+        run: |
+          cat "$RUNNER_TEMP/update_known_issues_error.log"
+          error=$(tail -n 1 "$RUNNER_TEMP/update_known_issues_error.log")
+          body=$(printf 'The known issues could not be updated:\n\n%s\n\n' "$error")
+          gh issue comment "$NUMBER" --body "$body"
+          exit 1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number }}
+
+      - name: commit and close issue
+        if: steps.update-known-issues.outcome == 'success'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+
+          git add reference_information/known_issues.json
+          git commit -m "#$NUMBER: Update known issues from extract validate"
+          git push origin main
+
+          gh issue comment "$NUMBER" --body "$BODY"
+          gh issue close --repo "$REPO" "$NUMBER"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+          BODY: >
+            The known issues has been updated successfully. Closing issue.
