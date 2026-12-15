@@ -337,6 +337,7 @@ def validate_time_override(
     RuntimeError
         If the override is invalid. e.g. it is of an invalid format all falls outside of the registered range.
     """
+    normalised_override = override
     if calendar_type == "360_day":
         Calendar.default().set_mode(calendar_type)
     elif calendar_type == "proleptic_gregorian":
