@@ -344,18 +344,19 @@ def validate_time_override(
 
     try:
         parser = parse.TimePointParser()
-        normalised_str = str(parser.parse(override)).replace("+01:00", "Z")  # Handles changes daylight saving hours
+        normalised_override = str(parser.parse(override)).replace("+01:00", "Z")  # Handles daylight saving hours
+
+        registered_start, registered_end = registered_time_range
+        if parser.parse(normalised_override) < parser.parse(base_date):
+            errors.append(f"{key} cannot be earlier than the base date: '{base_date}'")
+        if (parser.parse(normalised_override) < parser.parse(registered_start) or
+            parser.parse(normalised_override) > parser.parse(registered_end)):
+            errors.append(f"{key} must be within the registered time range '{registered_start} - {registered_end}'")
+
     except (IsodatetimeError, ISO8601SyntaxError):
         errors.append(f"Invalid datetime format for overriding {key} '{override}'.")
 
-    parser = parse.TimePointParser()
-    registered_start, registered_end = registered_time_range
-    if parser.parse(override) < parser.parse(base_date):
-        errors.append(f"{key} cannot be earlier than the base date: '{base_date}'")
-    if parser.parse(override) < parser.parse(registered_start) or parser.parse(override) > parser.parse(registered_end):
-        errors.append(f"{key} must be within the registered time range '{registered_start} - {registered_end}'")
-
-    return normalised_str
+    return normalised_override
 
 
 def validate_request(request: dict, errors: list) -> None:
