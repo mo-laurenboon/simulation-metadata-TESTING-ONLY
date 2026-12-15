@@ -174,7 +174,7 @@ def update_request(request: dict, config: ConfigParser, issue_info: dict) -> dic
     request["conversion"]["mip_convert_plugin"] = identify_mip_convert_plugin(config["metadata"])
 
     if any(issue_info.get(key) not in FALSEY_ISSUE_FORM_VALUES for key in ("start_date_override", "end_date_override")):
-        request = override_timerange()
+        request = override_timerange(issue_info, request)
 
     return request
 
