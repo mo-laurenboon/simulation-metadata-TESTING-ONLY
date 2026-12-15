@@ -10,10 +10,13 @@ NOTE: This script relies on inputs given from '.github/ISSUE_TEMPLATE/generate_r
 import os
 import re
 import sys
+import metomi.isodatetime.parsers as parse
 
 from configparser import ConfigParser, SectionProxy
 from pathlib import Path
 from datetime import datetime
+from metomi.isodatetime.data import Calendar
+from metomi.isodatetime.exceptions import ISO8601SyntaxError, IsodatetimeError
 
 from constants import WORKFLOW_METADATA_DIR, MIP_TABLE_DIR, CMOR_CV_JSON, DR_VERSION, FALSEY_ISSUE_FORM_VALUES
 from common import get_latest_cdds_release
@@ -159,6 +162,38 @@ def update_request(request: dict, config: ConfigParser, issue_info: dict) -> dic
     dict
         The fully populated request template.
     """
+    request = populate_request(request, config)
+    if request["metadata"]["calendar"] == "gregorian":
+        request["metadata"]["calendar"] = "proleptic_gregorian"
+    request["data"]["variable_list_file"] = f"<UPDATE_WITH_PATH>/{construct_variable_list_path(config)}"
+    request["data"]["streams"] = issue_info["streams"].replace(",", "")
+    request = manage_inventory_check(issue_info, request)
+
+    request["common"]["workflow_basename"] = construct_workflow_basename(config, issue_info)
+    request["common"]["package"] = issue_info["package_name"]
+    request["conversion"]["mip_convert_plugin"] = identify_mip_convert_plugin(config["metadata"])
+
+    if any(issue_info.get(key) not in FALSEY_ISSUE_FORM_VALUES for key in ("start_date_override", "end_date_override")):
+        request = override_timerange()
+
+    return request
+
+
+def populate_request(request: dict, config: ConfigParser) -> dict:
+    """Populates request using the metadata in the configuration file.
+
+    Parameters
+    ----------
+    request: dict
+        The request template fields and values as a dictionary.
+    config: ConfigParser
+        The full workflow metadata configuration file.
+
+    Returns
+    -------from metomi.isodatetime.data import Calendar
+    dict
+        The updated request.
+    """
     sections = ["metadata", "data", "misc"]
 
     for section in sections:
@@ -166,27 +201,155 @@ def update_request(request: dict, config: ConfigParser, issue_info: dict) -> dic
             if key in config[section]:
                 request[section][key] = config[section][key]
 
-    if request["metadata"]["calendar"] == "gregorian":
-        request["metadata"]["calendar"] = "proleptic_gregorian"
+    return request
 
-    var_file = (f'{VARIABLE_LIST_DIR}/{config["data"]["model_workflow_id"]}_{config["metadata"]["experiment_id"]}'
-                f'_{config["metadata"]["model_id"]}.txt')
-    request["data"]["variable_list_file"] = f"<UPDATE_WITH_PATH>/{var_file}"
-    request["data"]["streams"] = issue_info["streams"].replace(",", "")
 
+def construct_variable_list_path(config: ConfigParser) -> str:
+    """Constructs the variable list path.
+
+    Parameters
+    ----------
+    config: ConfigParser
+        The full workflow metadata configuration file.
+
+    Returns
+    -------
+    str
+        The template path to the variable list file.
+    """
+    workflow_id = config["data"]["model_workflow_id"]
+    experiment_id = config["metadata"]["experiment_id"]
+    model_id = config["metadata"]["model_id"]
+
+    return f'{VARIABLE_LIST_DIR}/{workflow_id}_{experiment_id}_{model_id}.txt'
+
+
+def manage_inventory_check(issue_info: dict, request: dict) -> dict:
+    """Manages inventory check status based on request type and issue form content.
+
+    Parameters
+    ----------
+    issue_info: dict
+        The issue form content.
+    request: dict
+        The request being populated.
+
+    Returns
+    -------
+    dict
+        The updated request.
+    """
     if issue_info["request_type"] == "JASMIN Request":
         request["inventory"]["inventory_check"] = "False\n# Inventory is not currently supported for JASMIN"
     else:
         request["inventory"]["inventory_check"] = issue_info["inventory_check"]
 
-    basename = (f'{config["metadata"]["model_id"]}_{config["metadata"]["experiment_id"]}'
-                    f'_{config["metadata"]["variant_label"]}_{issue_info["package_name"]}')
-    request["common"]["workflow_basename"] = basename
-    request["common"]["package"] = issue_info["package_name"]
+    return request
 
-    request["conversion"]["mip_convert_plugin"] = identify_mip_convert_plugin(config["metadata"])
+
+def construct_workflow_basename(config: ConfigParser, issue_info: dict) -> str:
+    """Constructs the workflow basename.
+
+    Parameters
+    ----------
+    config: ConfigParser
+        The full workflow metadata configuration file.
+    issue_info: dict
+        The issue form content.
+
+    Returns
+    -------
+    str
+        The workflow basename.
+    """
+    model_id = config["metadata"]["model_id"]
+    experiment_id = config["metadata"]["experiment_id"]
+    variant_label = config["metadata"]["variant_label"]
+    package = issue_info["package_name"]
+
+    return f'{model_id}_{experiment_id}_{variant_label}_{package}'
+
+
+def override_timerange(issue_info: dict, request: dict) -> dict:
+    """Overrides start and end dates if specified.
+
+    Parameters
+    ----------
+    issue_info: dict
+        The issue form content.
+    request: dict
+        The request being updated.
+
+    Returns
+    -------
+    dict
+        The updated request.
+    """
+    calendar = request["metadata"]["calendar"]
+    start_date_override = issue_info.get("start_date_override")
+    end_date_override = issue_info.get("end_date_override")
+    registered_time_range = (request["data"]["start_date"], request["data"]["end_date"])
+    base_date = request["metadata"]["base_date"]
+
+    if start_date_override not in FALSEY_ISSUE_FORM_VALUES:
+        normalised_start_date_override = validate_time_override(calendar, start_date_override, registered_time_range,
+                                                                base_date, "start_date")
+        request["data"]["start_date"] = normalised_start_date_override
+
+    if end_date_override not in FALSEY_ISSUE_FORM_VALUES:
+        normalised_end_date_override = validate_time_override(calendar, end_date_override, registered_time_range,
+                                                              base_date, "end_date")
+        request["data"]["end_date"] = normalised_end_date_override
 
     return request
+
+
+def validate_time_override(
+        calendar_type: str, override: str, registered_time_range: str, base_date: str, key: str) -> str:
+    """Validates and normalises the time override.
+
+    Parameters
+    ----------
+    calendar_type: str
+        The calendar type, e.g., 360_day or gregorian.
+    override: str
+        The override date.
+    registered_time_range: str
+        The registered start and end dates.
+    base_date: str
+        The base date.
+    key: str
+        The key being validated e.g. start_date or end_date
+
+    Returns
+    -------
+    str
+        The normalised date string.
+
+    Raises
+    ------
+    RuntimeError
+        If the override is invalid. e.g. it is of an invalid format all falls outside of the registered range.
+    """
+    if calendar_type == "360_day":
+        Calendar.default().set_mode(calendar_type)
+    elif calendar_type == "proleptic_gregorian":
+        Calendar.default().set_mode("gregorian")
+
+    try:
+        parser = parse.TimePointParser()
+        normalised_str = str(parser.parse(override)).replace("+01:00", "Z")  # Handles changes daylight saving hours
+    except (IsodatetimeError, ISO8601SyntaxError):
+        raise RuntimeError(f"Invalid datetime format for overriding {key} '{override}'.")
+
+    parser = parse.TimePointParser()
+    registered_start, registered_end = registered_time_range
+    if parser.parse(override) < parser.parse(base_date):
+        raise RuntimeError(f"{key} cannot be earlier than the base date: '{base_date}'")
+    if parser.parse(override) < parser.parse(registered_start) or parser.parse(override) > parser.parse(registered_end):
+        raise RuntimeError(f"{key} must be within the registered time range '{registered_start} - {registered_end}'")
+
+    return normalised_str
 
 
 def validate_request(request: dict) -> list:
