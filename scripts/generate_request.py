@@ -145,7 +145,7 @@ def identify_mip_convert_plugin(metadata: SectionProxy) -> str:
         raise RuntimeError(f"Unable to map model {model} to a valid plugin")
 
 
-def update_request(request: dict, config: ConfigParser, issue_info: dict) -> dict:
+def update_request(request: dict, config: ConfigParser, issue_info: dict, errors: list) -> dict:
     """Blanket updates the request template with the information given in the configuration file.
 
     Parameters
@@ -156,6 +156,8 @@ def update_request(request: dict, config: ConfigParser, issue_info: dict) -> dic
         The full workflow metadata configuration file.
     issue_info: dict
          The issue body as a dictionary.
+    errors: list
+        The list of errors.
 
     Returns
     -------
@@ -174,7 +176,7 @@ def update_request(request: dict, config: ConfigParser, issue_info: dict) -> dic
     request["conversion"]["mip_convert_plugin"] = identify_mip_convert_plugin(config["metadata"])
 
     if any(issue_info.get(key) not in FALSEY_ISSUE_FORM_VALUES for key in ("start_date_override", "end_date_override")):
-        request = override_timerange(issue_info, request)
+        request = override_timerange(issue_info, request, errors)
 
     return request
 
@@ -270,7 +272,7 @@ def construct_workflow_basename(config: ConfigParser, issue_info: dict) -> str:
     return f'{model_id}_{experiment_id}_{variant_label}_{package}'
 
 
-def override_timerange(issue_info: dict, request: dict) -> dict:
+def override_timerange(issue_info: dict, request: dict, errors: list) -> dict:
     """Overrides start and end dates if specified.
 
     Parameters
@@ -279,6 +281,8 @@ def override_timerange(issue_info: dict, request: dict) -> dict:
         The issue form content.
     request: dict
         The request being updated.
+    errors: list
+        The list of errors.
 
     Returns
     -------
@@ -293,19 +297,19 @@ def override_timerange(issue_info: dict, request: dict) -> dict:
 
     if start_date_override not in FALSEY_ISSUE_FORM_VALUES:
         normalised_start_date_override = validate_time_override(calendar, start_date_override, registered_time_range,
-                                                                base_date, "start_date")
+                                                                base_date, "start_date", errors)
         request["data"]["start_date"] = normalised_start_date_override
 
     if end_date_override not in FALSEY_ISSUE_FORM_VALUES:
         normalised_end_date_override = validate_time_override(calendar, end_date_override, registered_time_range,
-                                                              base_date, "end_date")
+                                                              base_date, "end_date", errors)
         request["data"]["end_date"] = normalised_end_date_override
 
     return request
 
 
 def validate_time_override(
-        calendar_type: str, override: str, registered_time_range: str, base_date: str, key: str) -> str:
+        calendar_type: str, override: str, registered_time_range: str, base_date: str, key: str, errors: list) -> str:
     """Validates and normalises the time override.
 
     Parameters
@@ -320,6 +324,8 @@ def validate_time_override(
         The base date.
     key: str
         The key being validated e.g. start_date or end_date
+    errors: list
+        A list to append any validation errors to.
 
     Returns
     -------
@@ -340,53 +346,46 @@ def validate_time_override(
         parser = parse.TimePointParser()
         normalised_str = str(parser.parse(override)).replace("+01:00", "Z")  # Handles changes daylight saving hours
     except (IsodatetimeError, ISO8601SyntaxError):
-        raise RuntimeError(f"Invalid datetime format for overriding {key} '{override}'.")
+        errors.append(f"Invalid datetime format for overriding {key} '{override}'.")
 
     parser = parse.TimePointParser()
     registered_start, registered_end = registered_time_range
     if parser.parse(override) < parser.parse(base_date):
-        raise RuntimeError(f"{key} cannot be earlier than the base date: '{base_date}'")
+        errors.append(f"{key} cannot be earlier than the base date: '{base_date}'")
     if parser.parse(override) < parser.parse(registered_start) or parser.parse(override) > parser.parse(registered_end):
-        raise RuntimeError(f"{key} must be within the registered time range '{registered_start} - {registered_end}'")
+        errors.append(f"{key} must be within the registered time range '{registered_start} - {registered_end}'")
 
     return normalised_str
 
 
-def validate_request(request: dict) -> list:
+def validate_request(request: dict, errors: list) -> None:
     """Validates the request file content against the cmor CMIP7 cvs.
 
     Parameters
     ----------
     request: dict
-        request: dict
         The fully populated request template fields and values as a dictionary.
-
-    Returns
-    -------
-    list
-        A list containing any validation errors
+    errors: list
+        A list to append any validation errors to.
     """
     cv = CMOR_CV_JSON
-    cv_errors = []
 
     if request["metadata"]["institution_id"] not in cv["CV"]["institution_id"]:
-        cv_errors.append(f"institution_id could not be found in the cvs")
+        errors.append(f"institution_id could not be found in the cvs")
     if request["metadata"]["license"] not in cv["CV"]["license"]["license_id"]:
-        cv_errors.append(f"license does not match one of the expected values given in the cvs")
+        errors.append(f"license does not match one of the expected values given in the cvs")
     if request["metadata"]["experiment_id"] not in cv["CV"]["experiment_id"]:
-        cv_errors.append(f"experiment id could not be found in the cvs")
-        raise RuntimeError(f"Unable to locate experiment id against cvs, unable to continue validation:\n{cv_errors}")
+        errors.append(f"experiment id could not be found in the cvs")
+        raise RuntimeError(f"Unable to locate experiment id against cvs, unable to continue validation:\n{errors}")
 
     experiment_cv_info = cv["CV"]["experiment_id"][request["metadata"]["experiment_id"]]
     if request["metadata"]["mip"] not in experiment_cv_info["activity_id"]:
-        cv_errors.append(f"mip does not match one of the expected values given in the cvs")
+        errors.append(f"mip does not match one of the expected values given in the cvs")
     if request["metadata"]["branch_method"] == "standard":
         if request["metadata"]["parent_experiment_id"] not in experiment_cv_info["parent_experiment_id"]:
-            cv_errors.append(f"parent experiment id does not match one of the expected values given in the cvs")
+            errors.append(f"parent experiment id does not match one of the expected values given in the cvs")
         if request["metadata"]["parent_mip"] not in experiment_cv_info["parent_activity_id"]:
-            cv_errors.append(f"parent mip does not match one of the expected values given in the cvs")
-
-    return cv_errors
+            errors.append(f"parent mip does not match one of the expected values given in the cvs")
 
 
 def write_request(filename_prefix, data: SectionProxy, request: dict, errors: list, release: str) -> str:
@@ -434,6 +433,7 @@ def write_request(filename_prefix, data: SectionProxy, request: dict, errors: li
 
 def generate_request_config() -> None:
     """Generates a functional request file using the information given in the workflow metadata issue form."""
+    errors = []
     issue_info = process_issue_form()
     workflow_id = issue_info.get('model_workflow_id')
     ens_id = issue_info.get('ensemble_member_id')
@@ -464,8 +464,8 @@ def generate_request_config() -> None:
     config.read(cfg_file)
 
     # Populate the request template with values from the workflow metadata config file and re validate where possible.
-    update_request(request, config, issue_info)
-    errors = validate_request(request)
+    update_request(request, config, issue_info, errors)
+    validate_request(request, errors)
     try:
         release = get_latest_cdds_release()
     except RuntimeError as context:
